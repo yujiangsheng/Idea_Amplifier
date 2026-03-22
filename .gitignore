@@ -1,0 +1,17 @@
+# Eureka 运行时数据（会话、知识库、RAG 索引）
+data/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Eureka - 创意放大智能体</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💡</text></svg>">
+    <style>
+        /* ━━━━━━━━━━━━━━ CSS 变量（主题） ━━━━━━━━━━━━━━ */
+        :root {
+            --bg-primary: #0f0f1a;
+            --bg-secondary: #1a1a2e;
+            --bg-card: #16213e;
+            --bg-input: #1a1a3e;
+            --text-primary: #e8e8f0;
+            --text-secondary: #9898b0;
+            --text-muted: #6868a0;
+            --accent: #6c63ff;
+            --accent-hover: #7b73ff;
+            --accent-glow: rgba(108, 99, 255, 0.3);
+            --success: #00d4aa;
+            --warning: #ffa726;
+            --border: #2a2a4a;
+            --border-hover: #3a3a6a;
+            --radius: 12px;
+            --radius-sm: 8px;
+            --shadow: 0 4px 24px rgba(0,0,0,0.3);
+            --font-mono: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+        }
+
+        /* ━━━━━━━━━━━━━━ 基础样式 ━━━━━━━━━━━━━━ */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+                         'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ━━━━━━━━━━━━━━ 顶部导航 ━━━━━━━━━━━━━━ */
+        .navbar {
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(12px);
+        }
+
+        .navbar-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .navbar-brand .logo {
+            font-size: 28px;
+        }
+
+        .navbar-brand h1 {
+            font-size: 20px;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent), #a78bfa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .navbar-brand .subtitle {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .navbar-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .mode-toggle {
+            display: flex;
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+
+        .mode-btn {
+            padding: 8px 16px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.3s;
+        }
+
+        .mode-btn.active {
+            background: var(--accent);
+            color: white;
+        }
+
+        .mode-btn:hover:not(.active) {
+            background: var(--bg-input);
+        }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--success);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        /* ━━━━━━━━━━━━━━ 主体布局 ━━━━━━━━━━━━━━ */
+        .main-container {
+            display: flex;
+            flex: 1;
+            max-height: calc(100vh - 57px);
+        }
+
+        /* ━━━━━━━━━━━━━━ 侧边栏 ━━━━━━━━━━━━━━ */
+        .sidebar {
+            width: 280px;
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+
+        .sidebar-section {
+            padding: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .sidebar-title {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+
+        .sidebar-btn {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            padding: 10px 12px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-radius: var(--radius-sm);
+            font-size: 13px;
+            transition: all 0.2s;
+            text-align: left;
+        }
+
+        .sidebar-btn:hover {
+            background: var(--bg-card);
+            color: var(--text-primary);
+        }
+
+        .sidebar-btn .icon { font-size: 16px; }
+
+        .history-list {
+            list-style: none;
+        }
+
+        .history-item {
+            padding: 8px 12px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 12px;
+            color: var(--text-secondary);
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+
+        .history-item:hover {
+            background: var(--bg-card);
+            color: var(--text-primary);
+        }
+
+        .history-item .time {
+            font-size: 10px;
+            color: var(--text-muted);
+        }
+
+        /* ━━━━━━━━━━━━━━ 聊天区域 ━━━━━━━━━━━━━━ */
+        .chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 24px;
+            scroll-behavior: smooth;
+        }
+
+        /* 欢迎页 */
+        .welcome {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .welcome-icon {
+            font-size: 72px;
+            margin-bottom: 24px;
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        .welcome h2 {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            background: linear-gradient(135deg, var(--accent), #a78bfa, #f472b6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .welcome p {
+            color: var(--text-secondary);
+            font-size: 15px;
+            max-width: 500px;
+            line-height: 1.6;
+            margin-bottom: 32px;
+        }
+
+        .example-cards {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        .example-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-align: left;
+        }
+
+        .example-card:hover {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px var(--accent-glow);
+            transform: translateY(-2px);
+        }
+
+        .example-card .tag {
+            font-size: 10px;
+            color: var(--accent);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 6px;
+        }
+
+        .example-card .text {
+            font-size: 13px;
+            color: var(--text-primary);
+            line-height: 1.4;
+        }
+
+        /* 消息气泡 */
+        .message {
+            margin-bottom: 24px;
+            animation: fadeIn 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .message-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .message-avatar {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+
+        .message-user .message-avatar {
+            background: var(--accent);
+        }
+
+        .message-assistant .message-avatar {
+            background: linear-gradient(135deg, #6c63ff, #a78bfa);
+        }
+
+        .message-name {
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .message-content {
+            padding: 16px 20px;
+            border-radius: var(--radius);
+            font-size: 14px;
+            line-height: 1.8;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .message-user .message-content {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            margin-left: 36px;
+        }
+
+        .edit-btn {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 13px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            transition: all 0.2s;
+            margin-left: auto;
+        }
+
+        .edit-btn:hover {
+            color: var(--accent);
+            background: var(--bg-input);
+        }
+
+        .edit-area {
+            margin-left: 36px;
+        }
+
+        .edit-area textarea {
+            width: 100%;
+            padding: 12px 16px;
+            background: var(--bg-input);
+            border: 1px solid var(--accent);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-size: 14px;
+            font-family: inherit;
+            resize: vertical;
+            outline: none;
+            min-height: 60px;
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        .edit-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px;
+            justify-content: flex-end;
+        }
+
+        .edit-actions button {
+            padding: 6px 16px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-confirm {
+            background: var(--accent);
+            color: white;
+            border-color: var(--accent) !important;
+        }
+
+        .btn-confirm:hover { background: var(--accent-hover); }
+
+        .btn-cancel {
+            background: transparent;
+            color: var(--text-secondary);
+        }
+
+        .btn-cancel:hover { background: var(--bg-card); }
+
+        .message-assistant .message-content {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            margin-left: 36px;
+            font-family: var(--font-mono);
+            font-size: 13px;
+        }
+
+        /* Markdown 样式（简化） */
+        .message-assistant .message-content strong,
+        .message-assistant .message-content b {
+            color: var(--accent);
+            font-weight: 700;
+        }
+
+        .message-assistant .message-content h1,
+        .message-assistant .message-content h2,
+        .message-assistant .message-content h3 {
+            color: var(--accent);
+            margin: 16px 0 8px;
+        }
+
+        /* 打字光标动画 */
+        .typing-cursor::after {
+            content: '▋';
+            animation: blink 1s infinite;
+            color: var(--accent);
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
+        /* ━━━━━━━━━━━━━━ 输入区域 ━━━━━━━━━━━━━━ */
+        .input-area {
+            padding: 16px 24px 24px;
+            background: var(--bg-primary);
+            border-top: 1px solid var(--border);
+        }
+
+        .input-wrapper {
+            max-width: 800px;
+            margin: 0 auto;
+            display: flex;
+            gap: 12px;
+            align-items: flex-end;
+        }
+
+        .input-box {
+            flex: 1;
+            position: relative;
+        }
+
+        .input-box textarea {
+            width: 100%;
+            padding: 14px 16px;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            color: var(--text-primary);
+            font-size: 14px;
+            font-family: inherit;
+            resize: none;
+            outline: none;
+            transition: border-color 0.3s;
+            min-height: 50px;
+            max-height: 150px;
+        }
+
+        .input-box textarea:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        .input-box textarea::placeholder {
+            color: var(--text-muted);
+        }
+
+        .send-btn {
+            width: 50px;
+            height: 50px;
+            border-radius: var(--radius);
+            border: none;
+            background: var(--accent);
+            color: white;
+            font-size: 20px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .send-btn:hover:not(:disabled) {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 16px var(--accent-glow);
+        }
+
+        .send-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .input-hint {
+            text-align: center;
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 8px;
+        }
+
+        /* ━━━━━━━━━━━━━━ 响应式 ━━━━━━━━━━━━━━ */
+        @media (max-width: 768px) {
+            .sidebar { display: none; }
+            .navbar-brand .subtitle { display: none; }
+            .example-cards { grid-template-columns: 1fr; }
+        }
+
+        /* ━━━━━━━━━━━━━━ 滚动条美化 ━━━━━━━━━━━━━━ */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--border-hover);
+        }
+
+        /* ━━━━━━━━━━━━━━ 加载动画 ━━━━━━━━━━━━━━ */
+        .loading-dots {
+            display: inline-flex;
+            gap: 4px;
+        }
+        .loading-dots span {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--accent);
+            animation: dotPulse 1.4s infinite ease-in-out;
+        }
+        .loading-dots span:nth-child(2) { animation-delay: 0.2s; }
+        .loading-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+        @keyframes dotPulse {
+            0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+            40% { transform: scale(1); opacity: 1; }
+        }
+
+        /* ━━━━━━━━━━━━━━ Toast 提示 ━━━━━━━━━━━━━━ */
+        .toast-container {
+            position: fixed;
+            top: 80px;
+            right: 24px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast {
+            padding: 12px 20px;
+            border-radius: var(--radius-sm);
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            font-size: 13px;
+            animation: slideIn 0.3s ease, fadeOut 0.3s ease 2.7s forwards;
+            box-shadow: var(--shadow);
+        }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes fadeOut {
+            to { opacity: 0; transform: translateY(-10px); }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ━━━━━━━━━━━━━━ 顶部导航 ━━━━━━━━━━━━━━ -->
+<nav class="navbar">
+    <div class="navbar-brand">
+        <span class="logo">💡</span>
+        <div>
+            <h1>Eureka</h1>
+            <span class="subtitle">创意放大智能体</span>
+        </div>
+    </div>
+    <div class="navbar-controls">
+        <div class="mode-toggle">
+            <button class="mode-btn active" data-mode="market" onclick="switchMode('market')">
+                📈 市场分析
+            </button>
+            <button class="mode-btn" data-mode="science" onclick="switchMode('science')">
+                🔬 科学分析
+            </button>
+        </div>
+        <div class="status-pill" id="statusPill">
+            <span class="status-dot"></span>
+            <span id="modelName">检测中...</span>
+        </div>
+    </div>
+</nav>
+
+<!-- ━━━━━━━━━━━━━━ 主体 ━━━━━━━━━━━━━━ -->
+<div class="main-container">
+
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+        <div class="sidebar-section">
+            <div class="sidebar-title">操作</div>
+            <button class="sidebar-btn" onclick="resetSession()">
+                <span class="icon">🔄</span> 新对话
+            </button>
+            <button class="sidebar-btn" onclick="saveSession()">
+                <span class="icon">💾</span> 保存会话
+            </button>
+            <button class="sidebar-btn" onclick="uploadDocument()">
+                <span class="icon">📄</span> 上传文档 (RAG)
+            </button>
+            <button class="sidebar-btn" onclick="addKnowledgePrompt()">
+                <span class="icon">🧠</span> 添加知识
+            </button>
+            <button class="sidebar-btn" onclick="shutdownServer()" style="color:#ff6b6b;">
+                <span class="icon">⏻</span> 退出服务
+            </button>
+        </div>
+        <div class="sidebar-section">
+            <div class="sidebar-title">历史记录</div>
+            <ul class="history-list" id="historyList">
+                <li class="history-item" style="color: var(--text-muted); font-style: italic;">
+                    加载中...
+                </li>
+            </ul>
+        </div>
+        <div class="sidebar-section">
+            <div class="sidebar-title">记忆系统</div>
+            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.8; padding: 0 12px;">
+                🧠 工作记忆 · 当前对话上下文<br>
+                📚 长期记忆 · 历史分析存档<br>
+                💡 持久记忆 · <span id="knowledgeCount">0</span> 条经验<br>
+                🌐 外部记忆 · RAG + 网络搜索
+            </div>
+        </div>
+    </aside>
+
+    <!-- 聊天区 -->
+    <div class="chat-area">
+        <div class="chat-messages" id="chatMessages">
+            <!-- 欢迎页 -->
+            <div class="welcome" id="welcomeScreen">
+                <div class="welcome-icon">💡</div>
+                <h2>欢迎使用 Eureka</h2>
+                <p>输入你的 idea，我将通过六大引擎系统性地放大它 —— 无论是商业创意还是科研灵感。</p>
+                <div class="example-cards">
+                    <div class="example-card" onclick="useExample(this)">
+                        <div class="tag">📈 市场分析</div>
+                        <div class="text">做一个帮程序员自动写周报的工具</div>
+                    </div>
+                    <div class="example-card" onclick="useExample(this)">
+                        <div class="tag">📈 市场分析</div>
+                        <div class="text">用AI帮助老年人整理和讲述他们的人生故事</div>
+                    </div>
+                    <div class="example-card" onclick="useExample(this)">
+                        <div class="tag">🔬 科学分析</div>
+                        <div class="text">用图神经网络预测蛋白质相互作用</div>
+                    </div>
+                    <div class="example-card" onclick="useExample(this)">
+                        <div class="tag">🔬 科学分析</div>
+                        <div class="text">利用大语言模型辅助数学定理的自动证明</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 输入区 -->
+        <div class="input-area">
+            <div class="input-wrapper">
+                <div class="input-box">
+                    <textarea
+                        id="inputText"
+                        placeholder="输入你的 idea，按 Enter 发送，Shift+Enter 换行..."
+                        rows="1"
+                        onkeydown="handleKeyDown(event)"
+                        oninput="autoResize(this)"
+                    ></textarea>
+                </div>
+                <button class="send-btn" id="sendBtn" onclick="sendMessage()">
+                    ➤
+                </button>
+            </div>
+            <div class="input-hint">
+                Enter 发送 · Shift+Enter 换行 · 当前模式: <span id="currentModeHint">📈 市场价值分析</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast 容器 -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- 隐藏的文件上传 -->
+<input type="file" id="fileInput" style="display:none" accept=".txt,.md,.csv,.json" onchange="handleFileUpload(event)">
+
+<script>
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Eureka Web Frontend - JavaScript
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+const API_BASE = '';  // 同源访问
+
+// ──── 状态管理 ────
+let hasIdea = false;
+let isStreaming = false;
+let currentMode = 'market';
+
+// ──── 初始化 ────
+document.addEventListener('DOMContentLoaded', () => {
+    loadStatus();
+    loadHistory();
+    document.getElementById('inputText').focus();
+});
+
+// ━━━━━━━━━━━━━━ API 调用 ━━━━━━━━━━━━━━
+
+/** 获取智能体状态 */
+async function loadStatus() {
+    try {
+        const resp = await fetch(`${API_BASE}/api/status`);
+        const data = await resp.json();
+        document.getElementById('modelName').textContent = data.model || '未知';
+        document.getElementById('knowledgeCount').textContent = data.knowledge_count || 0;
+        currentMode = data.mode;
+        updateModeUI(data.mode);
+    } catch (e) {
+        document.getElementById('modelName').textContent = '连接失败';
+    }
+}
+
+/** 加载历史记录 */
+async function loadHistory() {
+    try {
+        const resp = await fetch(`${API_BASE}/api/history?limit=10`);
+        const data = await resp.json();
+        const list = document.getElementById('historyList');
+        if (data.length === 0) {
+            list.innerHTML = '<li class="history-item" style="color:var(--text-muted);font-style:italic;">暂无历史</li>';
+            return;
+        }
+        list.innerHTML = data.map(s => {
+            const icon = s.mode === 'science' ? '🔬' : '📈';
+            const idea = (s.idea || '').substring(0, 30);
+            return `<li class="history-item">${icon} <span>${idea}</span></li>`;
+        }).join('');
+    } catch (e) {
+        // 静默
+    }
+}
+
+/** 切换分析模式 */
+async function switchMode(mode) {
+    try {
+        const resp = await fetch(`${API_BASE}/api/mode`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode }),
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            currentMode = mode;
+            updateModeUI(mode);
+            showToast(`已切换到 ${data.mode_name}`);
+        }
+    } catch (e) {
+        showToast('模式切换失败');
+    }
+}
+
+/** 发送消息 (idea 或追问) */
+async function sendMessage() {
+    const input = document.getElementById('inputText');
+    const text = input.value.trim();
+    if (!text || isStreaming) return;
+
+    // 隐藏欢迎页
+    const welcome = document.getElementById('welcomeScreen');
+    if (welcome) welcome.style.display = 'none';
+
+    // 添加用户消息
+    appendMessage('user', text);
+    input.value = '';
+    autoResize(input);
+    setStreaming(true);
+
+    // 准备助手消息容器
+    const assistantEl = appendMessage('assistant', '', true);
+
+    try {
+        const endpoint = hasIdea ? '/api/follow_up' : '/api/amplify';
+        const body = hasIdea
+            ? { question: text }
+            : { idea: text, use_web: true };
+
+        const resp = await fetch(`${API_BASE}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+
+        // 读取 SSE 流
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let fullText = '';
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            const chunk = decoder.decode(value);
+            const lines = chunk.split('\n');
+
+            for (const line of lines) {
+                if (line.startsWith('data: ')) {
+                    const payload = line.slice(6).trim();
+                    if (payload === '[DONE]') continue;
+                    try {
+                        const data = JSON.parse(payload);
+                        if (data.token) {
+                            fullText += data.token;
+                            assistantEl.textContent = fullText;
+                            scrollToBottom();
+                        }
+                    } catch (e) {
+                        // 忽略解析错误
+                    }
+                }
+            }
+        }
+
+        // 移除打字光标
+        assistantEl.classList.remove('typing-cursor');
+        hasIdea = true;
+
+    } catch (e) {
+        assistantEl.textContent = `⚠️ 请求失败: ${e.message}`;
+        assistantEl.classList.remove('typing-cursor');
+    }
+
+    setStreaming(false);
+    loadHistory();
+}
+
+/** 重置会话 */
+async function resetSession() {
+    try {
+        await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
+        hasIdea = false;
+        document.getElementById('chatMessages').innerHTML = '';
+        // 重新显示欢迎页
+        showWelcome();
+        showToast('🔄 会话已重置并保存');
+        loadHistory();
+    } catch (e) {
+        showToast('重置失败');
+    }
+}
+
+/** 保存会话 */
+async function saveSession() {
+    try {
+        const resp = await fetch(`${API_BASE}/api/save`, { method: 'POST' });
+        const data = await resp.json();
+        showToast(`💾 会话已保存 (${data.session_id || 'OK'})`);
+        loadHistory();
+    } catch (e) {
+        showToast('保存失败');
+    }
+}
+
+/** 上传文档到 RAG */
+function uploadDocument() {
+    document.getElementById('fileInput').click();
+}
+
+async function handleFileUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const resp = await fetch(`${API_BASE}/api/document`, {
+            method: 'POST',
+            body: formData,
+        });
+        const data = await resp.json();
+        showToast(`📄 已添加文档，生成 ${data.chunks} 个知识片段`);
+    } catch (e) {
+        showToast('文档上传失败');
+    }
+
+    event.target.value = '';  // 重置文件选择
+}
+
+/** 添加知识（弹窗输入） */
+function addKnowledgePrompt() {
+    const content = prompt('请输入你想记录的知识或经验：');
+    if (!content) return;
+
+    fetch(`${API_BASE}/api/knowledge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content, category: 'user_note' }),
+    }).then(resp => resp.json()).then(data => {
+        if (data.ok) {
+            showToast('🧠 知识已保存');
+            loadStatus();
+        }
+    }).catch(() => showToast('保存失败'));
+}
+
+// ━━━━━━━━━━━━━━ UI 工具函数 ━━━━━━━━━━━━━━
+
+/** 追加消息气泡到聊天区 */
+function appendMessage(role, content, isStreaming = false) {
+    const container = document.getElementById('chatMessages');
+    const div = document.createElement('div');
+    div.className = `message message-${role}`;
+
+    const avatar = role === 'user' ? '👤' : '💡';
+    const name = role === 'user' ? '你' : 'Eureka';
+    const editBtn = role === 'user' ? '<button class="edit-btn" onclick="editMessage(this)" title="编辑">✏️</button>' : '';
+
+    div.innerHTML = `
+        <div class="message-header">
+            <div class="message-avatar">${avatar}</div>
+            <span class="message-name">${name}</span>
+            ${editBtn}
+        </div>
+        <div class="message-content ${isStreaming ? 'typing-cursor' : ''}"></div>
+    `;
+
+    const contentEl = div.querySelector('.message-content');
+    contentEl.textContent = content;
+    container.appendChild(div);
+    scrollToBottom();
+    return contentEl;
+}
+
+/** 点击编辑按钮：将用户消息变为可编辑状态 */
+function editMessage(btn) {
+    if (isStreaming) return;
+    const msgDiv = btn.closest('.message');
+    const contentEl = msgDiv.querySelector('.message-content');
+    const originalText = contentEl.textContent;
+
+    // 隐藏原内容，显示编辑区
+    contentEl.style.display = 'none';
+    btn.style.display = 'none';
+
+    const editArea = document.createElement('div');
+    editArea.className = 'edit-area';
+    editArea.innerHTML = `
+        <textarea>${originalText}</textarea>
+        <div class="edit-actions">
+            <button class="btn-cancel" onclick="cancelEdit(this)">取消</button>
+            <button class="btn-confirm" onclick="confirmEdit(this)">确认并重新分析</button>
+        </div>
+    `;
+    msgDiv.appendChild(editArea);
+    const ta = editArea.querySelector('textarea');
+    ta.focus();
+    ta.style.height = ta.scrollHeight + 'px';
+}
+
+/** 取消编辑 */
+function cancelEdit(btn) {
+    const msgDiv = btn.closest('.message');
+    msgDiv.querySelector('.message-content').style.display = '';
+    msgDiv.querySelector('.edit-btn').style.display = '';
+    msgDiv.querySelector('.edit-area').remove();
+}
+
+/** 确认编辑并重新发送 */
+async function confirmEdit(btn) {
+    const msgDiv = btn.closest('.message');
+    const newText = msgDiv.querySelector('.edit-area textarea').value.trim();
+    if (!newText) return;
+
+    // 移除编辑区
+    msgDiv.querySelector('.edit-area').remove();
+    const contentEl = msgDiv.querySelector('.message-content');
+    contentEl.textContent = newText;
+    contentEl.style.display = '';
+    msgDiv.querySelector('.edit-btn').style.display = '';
+
+    // 删除该消息之后的所有消息
+    const container = document.getElementById('chatMessages');
+    const messages = Array.from(container.querySelectorAll('.message'));
+    const idx = messages.indexOf(msgDiv);
+    for (let i = messages.length - 1; i > idx; i--) {
+        messages[i].remove();
+    }
+
+    // 判断是第一条（idea）还是追问
+    const isFirstUserMsg = (idx === 0);
+
+    setStreaming(true);
+    const assistantEl = appendMessage('assistant', '', true);
+
+    try {
+        if (isFirstUserMsg) {
+            // 重置后端会话再重新 amplify
+            await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
+            hasIdea = false;
+        }
+
+        const endpoint = isFirstUserMsg ? '/api/amplify' : '/api/follow_up';
+        const body = isFirstUserMsg
+            ? { idea: newText, use_web: true }
+            : { question: newText };
+
+        const resp = await fetch(`${API_BASE}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let fullText = '';
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value);
+            for (const line of chunk.split('\n')) {
+                if (line.startsWith('data: ')) {
+                    const payload = line.slice(6).trim();
+                    if (payload === '[DONE]') continue;
+                    try {
+                        const data = JSON.parse(payload);
+                        if (data.token) {
+                            fullText += data.token;
+                            assistantEl.textContent = fullText;
+                            scrollToBottom();
+                        }
+                    } catch (e) {}
+                }
+            }
+        }
+
+        assistantEl.classList.remove('typing-cursor');
+        hasIdea = true;
+    } catch (e) {
+        assistantEl.textContent = `⚠️ 请求失败: ${e.message}`;
+        assistantEl.classList.remove('typing-cursor');
+    }
+
+    setStreaming(false);
+    loadHistory();
+}
+
+/** 使用示例 idea */
+function useExample(card) {
+    const text = card.querySelector('.text').textContent;
+    const tag = card.querySelector('.tag').textContent;
+
+    // 根据示例卡片自动切换模式
+    if (tag.includes('科学')) {
+        switchMode('science');
+    } else {
+        switchMode('market');
+    }
+
+    document.getElementById('inputText').value = text;
+    sendMessage();
+}
+
+/** 显示欢迎页 */
+function showWelcome() {
+    const container = document.getElementById('chatMessages');
+    container.innerHTML = `
+    <div class="welcome" id="welcomeScreen">
+        <div class="welcome-icon">💡</div>
+        <h2>欢迎使用 Eureka</h2>
+        <p>输入你的 idea，我将通过六大引擎系统性地放大它 —— 无论是商业创意还是科研灵感。</p>
+        <div class="example-cards">
+            <div class="example-card" onclick="useExample(this)">
+                <div class="tag">📈 市场分析</div>
+                <div class="text">做一个帮程序员自动写周报的工具</div>
+            </div>
+            <div class="example-card" onclick="useExample(this)">
+                <div class="tag">📈 市场分析</div>
+                <div class="text">用AI帮助老年人整理和讲述他们的人生故事</div>
+            </div>
+            <div class="example-card" onclick="useExample(this)">
+                <div class="tag">🔬 科学分析</div>
+                <div class="text">用图神经网络预测蛋白质相互作用</div>
+            </div>
+            <div class="example-card" onclick="useExample(this)">
+                <div class="tag">🔬 科学分析</div>
+                <div class="text">利用大语言模型辅助数学定理的自动证明</div>
+            </div>
+        </div>
+    </div>`;
+}
+
+/** 更新模式 UI */
+function updateModeUI(mode) {
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+    });
+    const hints = { market: '📈 市场价值分析', science: '🔬 科学价值分析' };
+    document.getElementById('currentModeHint').textContent = hints[mode] || mode;
+}
+
+/** 设置流式输出状态 */
+function setStreaming(streaming) {
+    isStreaming = streaming;
+    document.getElementById('sendBtn').disabled = streaming;
+    document.getElementById('inputText').disabled = streaming;
+    if (!streaming) document.getElementById('inputText').focus();
+}
+
+/** 滚动到底部 */
+function scrollToBottom() {
+    const el = document.getElementById('chatMessages');
+    el.scrollTop = el.scrollHeight;
+}
+
+/** 自动调整 textarea 高度 */
+function autoResize(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 150) + 'px';
+}
+
+/** 键盘事件 */
+function handleKeyDown(event) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        sendMessage();
+    }
+}
+
+/** 关闭服务器 */
+function shutdownServer() {
+    if (!confirm('确定要关闭 Eureka 服务器吗？关闭后此页面将无法使用。')) return;
+    fetch(`${API_BASE}/api/shutdown`, { method: 'POST' })
+        .then(() => showToast('⏻ 服务器已关闭'))
+        .catch(() => showToast('⏻ 服务器已关闭'));
+}
+
+/** Toast 提示 */
+function showToast(message) {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
+}
+</script>
+</body>
+</html>
