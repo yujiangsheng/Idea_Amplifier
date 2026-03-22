@@ -306,6 +306,10 @@ Idea_Amplifier/
 | `requests` + `beautifulsoup4` | DuckDuckGo 网络搜索 |
 | `python-multipart` | Web 文件上传支持 |
 
+## Author
+
+**Jiangsheng Yu** — 作者 & 维护者
+
 ## License
 
-MIT
+MIT License © Jiangsheng Yu

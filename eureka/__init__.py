@@ -19,7 +19,7 @@ Usage::
 """
 
 __version__ = "2.0.0"
-__author__ = "Eureka Team"
+__author__ = "Jiangsheng Yu"
 
 from .agent import EurekaAgent  # noqa: F401
 from .prompt import MODE_NAMES, SYSTEM_PROMPTS  # noqa: F401
