@@ -1,17 +1,36 @@
-# Eureka 运行时数据（会话、知识库、RAG 索引）
-data/
+# ━━━ Eureka 运行时数据 ━━━
+data/sessions/
+data/knowledge/
+data/rag/
+data/uploads/
 
 # Python
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
 *.egg-info/
+dist/
+build/
+*.egg
+
+# 虚拟环境
+.venv/
+venv/
+env/
 
 # macOS
 .DS_Store
+.AppleDouble
+.LSOverride
 
 # IDE
 .vscode/
 .idea/
 *.swp
 *.swo
+*~
+
+# 环境变量
+.env
+.env.local

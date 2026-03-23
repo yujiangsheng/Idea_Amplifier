@@ -47,6 +47,7 @@ Eureka 智能体核心引擎
 """
 
 import os
+import re
 from typing import Optional, Iterator, List, Dict
 
 from openai import OpenAI
@@ -59,6 +60,7 @@ from .prompt import (
     FOLLOW_UP_PROMPT_TEMPLATE,
     SUMMARY_PROMPT,
     INSIGHT_EXTRACT_PROMPT,
+    KNOWLEDGE_GRAPH_PROMPT,
 )
 from .memory.working import WorkingMemory
 from .memory.longterm import LongTermMemory
@@ -120,6 +122,7 @@ class EurekaAgent:
         # ── 当前会话状态 ──
         self.current_idea: str = ""
         self.last_analysis: str = ""
+        self.last_external_evidence: Dict = {"rag": [], "web": []}
 
     # ━━━━━━━━━━━━━━ 公开接口 ━━━━━━━━━━━━━━
 
@@ -174,6 +177,14 @@ class EurekaAgent:
         # 3. 调用 LLM（流式，带终端打印）
         messages = self.working_memory.get_context_messages(self.system_prompt)
         result = self._stream_chat_print(messages)
+        evidence_appendix = self._build_evidence_appendix()
+        kg_view = self._build_knowledge_graph_view(idea, result)
+        if evidence_appendix:
+            print(evidence_appendix)
+        print(kg_view)
+        scorecard = self._build_originality_scorecard(result)
+        print(scorecard)
+        result = self._compose_final_output(result, kg_view, scorecard, evidence_appendix)
 
         # 4. 更新记忆
         self.working_memory.add_turn("assistant", result)
@@ -211,6 +222,14 @@ class EurekaAgent:
             yield chunk
 
         result = "".join(full_reply)
+        evidence_appendix = self._build_evidence_appendix()
+        if evidence_appendix:
+            yield f"\n\n{evidence_appendix}"
+        kg_view = self._build_knowledge_graph_view(idea, result)
+        yield f"\n\n{kg_view}"
+        scorecard = self._build_originality_scorecard(result)
+        yield f"\n\n{scorecard}"
+        result = self._compose_final_output(result, kg_view, scorecard, evidence_appendix)
         self.working_memory.add_turn("assistant", result)
         self.last_analysis = result
 
@@ -224,6 +243,14 @@ class EurekaAgent:
 
         messages = self.working_memory.get_context_messages(self.system_prompt)
         result = self._stream_chat_print(messages)
+        evidence_appendix = self._build_evidence_appendix()
+        kg_view = self._build_knowledge_graph_view(self.current_idea or "追问", result)
+        if evidence_appendix:
+            print(evidence_appendix)
+        print(kg_view)
+        scorecard = self._build_originality_scorecard(result)
+        print(scorecard)
+        result = self._compose_final_output(result, kg_view, scorecard, evidence_appendix)
 
         self.working_memory.add_turn("assistant", result)
         self.last_analysis = result
@@ -245,6 +272,14 @@ class EurekaAgent:
             yield chunk
 
         result = "".join(full_reply)
+        evidence_appendix = self._build_evidence_appendix()
+        if evidence_appendix:
+            yield f"\n\n{evidence_appendix}"
+        kg_view = self._build_knowledge_graph_view(self.current_idea or "追问", result)
+        yield f"\n\n{kg_view}"
+        scorecard = self._build_originality_scorecard(result)
+        yield f"\n\n{scorecard}"
+        result = self._compose_final_output(result, kg_view, scorecard, evidence_appendix)
         self.working_memory.add_turn("assistant", result)
         self.last_analysis = result
 
@@ -370,7 +405,12 @@ class EurekaAgent:
             parts.append(pk_ctx)
 
         # 外部记忆：RAG + 网络搜索
-        ext_ctx = self.external_memory.retrieve(idea, use_web=use_web)
+        ext_bundle = self.external_memory.retrieve_bundle(idea, use_web=use_web, mode=self.mode)
+        self.last_external_evidence = {
+            "rag": ext_bundle.get("rag", []),
+            "web": ext_bundle.get("web", []),
+        }
+        ext_ctx = ext_bundle.get("context", "")
         if ext_ctx:
             parts.append(ext_ctx)
 
@@ -438,3 +478,242 @@ class EurekaAgent:
                 )
         except Exception:
             pass  # 提取失败不影响主流程
+
+    def _build_originality_scorecard(self, analysis: str) -> str:
+        """基于输出内容生成原创性评分卡（启发式规则，0-10 分）。"""
+        text = analysis or ""
+
+        novelty_signals = [
+            "跨域", "迁移", "反常识", "范式", "原创", "独创", "联想", "想象", "高风险高回报"
+        ]
+        feasibility_signals = [
+            "MVP", "MVE", "最小实验", "验证", "路线图", "里程碑", "技术栈", "数据", "成本"
+        ]
+        value_signals = [
+            "价值主张", "市场规模", "护城河", "盈利", "增长", "新颖性", "重要性", "影响力", "基金"
+        ]
+
+        def score_by_signals(signals: List[str], base: int = 4, max_bonus: int = 6) -> int:
+            hits = sum(1 for s in signals if s in text)
+            return max(1, min(10, base + min(max_bonus, hits)))
+
+        novelty = score_by_signals(novelty_signals)
+        feasibility = score_by_signals(feasibility_signals)
+        value_density = score_by_signals(value_signals)
+
+        evidence_hits = len(re.findall(r"RAG|Web|长期记忆|持久知识|推断", text))
+        evidence_fusion = max(1, min(10, 3 + evidence_hits))
+
+        overall = round((novelty + feasibility + value_density + evidence_fusion) / 4, 1)
+
+        if overall >= 8.5:
+            verdict = "A 级：高原创、高价值，可优先推进"
+        elif overall >= 7.0:
+            verdict = "B 级：有亮点，建议补强验证设计"
+        else:
+            verdict = "C 级：方向可行，但原创性或证据融合不足"
+
+        if overall < 7.0:
+            # 低分时自动给出二次改写建议，帮助把方案拉到可执行且有亮点的水平
+            remediation = (
+                "\n\n[阈值告警]\n"
+                "- 当前综合评分低于 7.0，建议执行二次改写。\n"
+                "- 改写建议 1: 增加 2 个跨域迁移方向，并说明为何在该场景成立。\n"
+                "- 改写建议 2: 为核心主张补充至少 2 条外部证据（RAG 或 Web），并标注来源。\n"
+                "- 改写建议 3: 把一个高风险方向拆成 1 周可验证的最小实验（目标、指标、阈值）。\n"
+                "- 改写建议 4: 明确最小商业/科研价值闭环，避免功能堆砌。"
+            )
+            return (
+                "[原创性评分卡]\n"
+                f"- 新颖度: {novelty}/10\n"
+                f"- 可验证性: {feasibility}/10\n"
+                f"- 价值密度: {value_density}/10\n"
+                f"- 证据融合度: {evidence_fusion}/10\n"
+                f"- 综合评分: {overall}/10\n"
+                f"- 评级结论: {verdict}"
+                f"{remediation}"
+            )
+
+        return (
+            "[原创性评分卡]\n"
+            f"- 新颖度: {novelty}/10\n"
+            f"- 可验证性: {feasibility}/10\n"
+            f"- 价值密度: {value_density}/10\n"
+            f"- 证据融合度: {evidence_fusion}/10\n"
+            f"- 综合评分: {overall}/10\n"
+            f"- 评级结论: {verdict}"
+        )
+
+    def _build_knowledge_graph_view(self, idea: str, analysis: str) -> str:
+        """基于分析结果生成知识图谱关系视图。"""
+        prompt = KNOWLEDGE_GRAPH_PROMPT.format(
+            idea=(idea or "")[:300],
+            analysis=(analysis or "")[:6000],
+        )
+        messages = [
+            {"role": "system", "content": "你是一个结构化知识图谱构建助手。"},
+            {"role": "user", "content": prompt},
+        ]
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0.2,
+            )
+            graph = self._dedupe_knowledge_graph_text(
+                (response.choices[0].message.content or "").strip()
+            )
+            if graph:
+                return self._rebuild_mermaid_from_text(graph)
+        except Exception:
+            pass
+
+        # 降级兜底，保证输出中始终包含关系视图框架
+        seed = idea or "该idea"
+        return (
+            "[知识图谱关系视图]\n"
+            "节点:\n"
+            f"- [目标] {seed}\n"
+            "- [技术] 核心算法/系统\n"
+            "- [瓶颈] 数据与评估\n"
+            "- [价值] 用户/科研收益\n\n"
+            "关系:\n"
+            f"- {seed} --依赖--> 核心算法/系统 (证据: 推断)\n"
+            "- 核心算法/系统 --受限于--> 数据与评估 (证据: 推断)\n"
+            "- 数据与评估 --影响--> 用户/科研收益 (证据: 推断)\n\n"
+            "关键瓶颈路径:\n"
+            "- 数据可得性 -> 训练效果波动 -> 价值不稳定 -> 先做最小验证闭环\n\n"
+            "Mermaid:\n"
+            "```mermaid\n"
+            "graph TD\n"
+            "    A[Idea目标] -->|依赖| B[核心算法/系统]\n"
+            "    B -->|受限于| C[数据与评估]\n"
+            "    C -->|影响| D[用户/科研收益]\n"
+            "```"
+        )
+
+    def _compose_final_output(
+        self,
+        analysis: str,
+        kg_view: str,
+        scorecard: str,
+        evidence_appendix: str,
+    ) -> str:
+        parts = [analysis.strip()]
+        if evidence_appendix:
+            parts.append(evidence_appendix.strip())
+        parts.append(kg_view.strip())
+        parts.append(scorecard.strip())
+        return "\n\n".join(parts)
+
+    def _build_evidence_appendix(self) -> str:
+        """构造可追溯证据清单，保证 Web URL 与 RAG 来源清晰可见。"""
+        rag_items = self.last_external_evidence.get("rag", []) if self.last_external_evidence else []
+        web_items = self.last_external_evidence.get("web", []) if self.last_external_evidence else []
+        if not rag_items and not web_items:
+            return ""
+
+        lines = ["[证据来源清单]"]
+
+        if web_items:
+            lines.append("Web:")
+            for i, item in enumerate(web_items, 1):
+                title = item.get("title", "Untitled")
+                url = item.get("url", "")
+                if url:
+                    lines.append(f"[{i}] {title} -> {url}")
+                else:
+                    lines.append(f"[{i}] {title}")
+
+        if rag_items:
+            lines.append("RAG:")
+            for i, item in enumerate(rag_items, 1):
+                source = item.get("source", "unknown")
+                chunk_id = item.get("chunk_id", "?")
+                lines.append(f"[R-{i}] {source}#chunk-{chunk_id}")
+
+        return "\n".join(lines)
+
+    def _dedupe_knowledge_graph_text(self, graph: str) -> str:
+        """去除知识图谱中的重复节点、重复关系和重复标题。"""
+        if not graph:
+            return graph
+
+        deduped = []
+        seen_nodes = set()
+        seen_edges = set()
+        seen_headers = set()
+
+        for raw_line in graph.splitlines():
+            line = raw_line.rstrip()
+            normalized = re.sub(r"\s+", " ", line.strip())
+            if not normalized:
+                deduped.append(line)
+                continue
+
+            if normalized in {"[知识图谱关系视图]", "节点:", "关系:", "关键瓶颈路径:", "Mermaid:"}:
+                if normalized in seen_headers:
+                    continue
+                seen_headers.add(normalized)
+                deduped.append(line)
+                continue
+
+            if normalized.startswith("- ["):
+                if normalized in seen_nodes:
+                    continue
+                seen_nodes.add(normalized)
+                deduped.append(line)
+                continue
+
+            if normalized.startswith("-") and "-->" in normalized:
+                if normalized in seen_edges:
+                    continue
+                seen_edges.add(normalized)
+                deduped.append(line)
+                continue
+
+            deduped.append(line)
+
+        return "\n".join(deduped).strip()
+
+    def _rebuild_mermaid_from_text(self, graph: str) -> str:
+        """从知识图谱文字描述中提取关系，重新生成 Mermaid 代码块，保证可视化与文字一致。"""
+        # 去掉原本 LLM 生成的 Mermaid 块
+        cleaned = re.sub(r"Mermaid:\s*```mermaid[\s\S]*?```", "", graph).rstrip()
+
+        # 从文字关系中提取 "A --关系--> B" 模式
+        relations: List[tuple] = []
+        for m in re.finditer(
+            r"[-•]\s*(.+?)\s+--\s*(.+?)\s*-->\s*([^(\n]+)", graph
+        ):
+            left = re.sub(r"[\[\]\"]+", "", m.group(1)).strip()
+            edge = re.sub(r"[\[\]\"]+", "", m.group(2)).strip()
+            right = re.sub(r"[\[\]\"(（].*", "", m.group(3)).strip()
+            if left and edge and right:
+                relations.append((left, edge, right))
+
+        if not relations:
+            return graph  # 无法解析则保留原始输出
+
+        # 分配稳定节点 ID
+        node_ids: dict = {}
+        counter = 0
+        def get_id(label: str) -> str:
+            nonlocal counter
+            if label not in node_ids:
+                counter += 1
+                node_ids[label] = f"N{counter}"
+            return node_ids[label]
+
+        mermaid_lines = ["graph TD"]
+        for left, edge, right in relations:
+            lid = get_id(left)
+            rid = get_id(right)
+            mermaid_lines.append(f'    {lid}["{left}"] -->|"{edge}"| {rid}["{right}"]')
+
+        mermaid_block = (
+            "\n\nMermaid:\n```mermaid\n"
+            + "\n".join(mermaid_lines)
+            + "\n```"
+        )
+        return cleaned + mermaid_block

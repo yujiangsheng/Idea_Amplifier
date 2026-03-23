@@ -441,6 +441,81 @@
             font-size: 13px;
         }
 
+        .evidence-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 8px;
+            margin: 0 2px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            border: 1px solid transparent;
+            transform: translateY(-1px);
+        }
+
+        .badge-rag {
+            color: #62d6ff;
+            background: rgba(98, 214, 255, 0.14);
+            border-color: rgba(98, 214, 255, 0.35);
+        }
+
+        .badge-web {
+            color: #ffd166;
+            background: rgba(255, 209, 102, 0.14);
+            border-color: rgba(255, 209, 102, 0.35);
+        }
+
+        .badge-longterm {
+            color: #8ee388;
+            background: rgba(142, 227, 136, 0.14);
+            border-color: rgba(142, 227, 136, 0.35);
+        }
+
+        .badge-persistent {
+            color: #ff9aa2;
+            background: rgba(255, 154, 162, 0.14);
+            border-color: rgba(255, 154, 162, 0.35);
+        }
+
+        .badge-infer {
+            color: #c9b6ff;
+            background: rgba(201, 182, 255, 0.14);
+            border-color: rgba(201, 182, 255, 0.35);
+        }
+
+        .source-link {
+            color: #7cc5ff;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+            word-break: break-all;
+        }
+
+        .source-link:hover {
+            color: #9fd7ff;
+        }
+
+        .graph-panel {
+            margin: 12px 0;
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            background: linear-gradient(180deg, rgba(108,99,255,0.10), rgba(22,33,62,0.25));
+        }
+
+        .graph-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+        }
+
+        .graph-panel .mermaid {
+            overflow-x: auto;
+            padding: 6px;
+            background: rgba(10, 14, 32, 0.45);
+            border-radius: 6px;
+        }
+
         /* Markdown 样式（简化） */
         .message-assistant .message-content strong,
         .message-assistant .message-content b {
@@ -614,6 +689,7 @@
             to { opacity: 0; transform: translateY(-10px); }
         }
     </style>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
 </head>
 <body>
 
@@ -867,7 +943,7 @@ async function sendMessage() {
                         const data = JSON.parse(payload);
                         if (data.token) {
                             fullText += data.token;
-                            assistantEl.textContent = fullText;
+                            renderAssistantContent(assistantEl, fullText);
                             scrollToBottom();
                         }
                     } catch (e) {
@@ -982,10 +1058,153 @@ function appendMessage(role, content, isStreaming = false) {
     `;
 
     const contentEl = div.querySelector('.message-content');
-    contentEl.textContent = content;
+    if (role === 'assistant') {
+        renderAssistantContent(contentEl, content);
+    } else {
+        contentEl.textContent = content;
+    }
     container.appendChild(div);
     scrollToBottom();
     return contentEl;
+}
+
+/** 助手消息渲染：转义 HTML 后高亮证据来源标签 */
+function renderAssistantContent(el, text) {
+    const raw = text || '';
+    const mermaidBlocks = [];
+    const tokenized = raw.replace(/```mermaid\s*([\s\S]*?)```/g, (_, code) => {
+        const idx = mermaidBlocks.push((code || '').trim()) - 1;
+        return `@@MERMAID_${idx}@@`;
+    });
+
+    let safe = escapeHtml(tokenized);
+    safe = safe
+        .replace(/\bRAG\b/g, '<span class="evidence-badge badge-rag">RAG</span>')
+        .replace(/\bWeb\b/g, '<span class="evidence-badge badge-web">Web</span>')
+        .replace(/长期记忆/g, '<span class="evidence-badge badge-longterm">长期记忆</span>')
+        .replace(/持久知识/g, '<span class="evidence-badge badge-persistent">持久知识</span>');
+
+    // 网址自动转链接，便于核验网络来源
+    safe = safe.replace(
+        /(https?:\/\/[^\s<]+)/g,
+        '<a class="source-link" href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
+    );
+
+    safe = safe.replace(/\n/g, '<br>');
+
+    safe = safe.replace(/@@MERMAID_(\d+)@@/g, (_, idx) => {
+        const code = mermaidBlocks[Number(idx)] || '';
+        return `
+            <div class="graph-panel">
+                <div class="graph-title">知识图谱（可视化）</div>
+                <div class="mermaid">${escapeHtml(code)}</div>
+            </div>
+        `;
+    });
+
+    el.innerHTML = safe;
+    renderMermaidIn(el);
+}
+
+function renderMermaidIn(el) {
+    if (!window.mermaid) return;
+    try {
+        if (!window.__eurekaMermaidInited) {
+            window.mermaid.initialize({
+                startOnLoad: false,
+                securityLevel: 'loose',
+                theme: 'dark',
+            });
+            window.__eurekaMermaidInited = true;
+        }
+        const nodes = el.querySelectorAll('.mermaid');
+        if (!nodes.length) return;
+        nodes.forEach((node) => {
+            const raw = node.textContent || '';
+            node.textContent = toSafeMermaid(raw);
+        });
+        window.mermaid.run({ nodes });
+    } catch (e) {
+        console.warn('Mermaid 渲染失败', e);
+        const nodes = el.querySelectorAll('.mermaid');
+        nodes.forEach((node) => {
+            node.textContent = defaultMermaidGraph();
+        });
+        try {
+            window.mermaid.run({ nodes });
+        } catch (_) {
+            // 保底：如果 Mermaid 仍失败，则保持纯文本，不再抛错
+        }
+    }
+}
+
+function toSafeMermaid(code) {
+    const text = String(code || '').replace(/\r/g, '').trim();
+
+    // If it already looks like valid Mermaid generated by backend, pass through directly
+    if (/^graph\s+(TD|LR|BT|RL)/m.test(text) && /-->\|/.test(text)) {
+        return text;
+    }
+
+    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+    const relLines = [];
+    for (const line of lines) {
+        if (line.startsWith('graph ')) continue;
+        if (line.startsWith('%%')) continue;
+        if (line.includes('-->')) relLines.push(line);
+    }
+
+    if (!relLines.length) {
+        return defaultMermaidGraph();
+    }
+
+    const nodeIdMap = new Map();
+    let counter = 1;
+    const toNodeId = (label) => {
+        const key = label.trim();
+        if (!nodeIdMap.has(key)) {
+            nodeIdMap.set(key, `N${counter++}`);
+        }
+        return nodeIdMap.get(key);
+    };
+
+    const out = ['graph TD'];
+    for (const line of relLines) {
+        const m = line.match(/^(.+?)\s*--\s*([^>-|]+?)\s*-->\s*(.+)$/);
+        if (!m) continue;
+        const left = m[1].trim().replace(/[\[\]"]+/g, '');
+        const edge = m[2].trim().replace(/[|\"]+/g, '');
+        const right = m[3].trim().replace(/[\[\]"]+/g, '');
+        if (!left || !right) continue;
+
+        const lid = toNodeId(left);
+        const rid = toNodeId(right);
+        out.push(`    ${lid}["${left}"] -->|"${edge}"| ${rid}["${right}"]`);
+    }
+
+    if (out.length === 1) {
+        return defaultMermaidGraph();
+    }
+    return out.join('\n');
+}
+
+function defaultMermaidGraph() {
+    return [
+        'graph TD',
+        '    A["Idea目标"] -->|"依赖"| B["技术要点"]',
+        '    B -->|"受限于"| C["关键瓶颈"]',
+        '    C -->|"影响"| D["价值目标"]'
+    ].join('\n');
+}
+
+function escapeHtml(text) {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
 }
 
 /** 点击编辑按钮：将用户消息变为可编辑状态 */
@@ -1083,7 +1302,7 @@ async function confirmEdit(btn) {
                         const data = JSON.parse(payload);
                         if (data.token) {
                             fullText += data.token;
-                            assistantEl.textContent = fullText;
+                            renderAssistantContent(assistantEl, fullText);
                             scrollToBottom();
                         }
                     } catch (e) {}

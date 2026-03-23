@@ -20,7 +20,8 @@ import os
 import re
 import numpy as np
 import requests
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional
+from urllib.parse import urlparse, parse_qs, unquote
 from bs4 import BeautifulSoup
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "rag")
@@ -130,6 +131,7 @@ class RAGStore:
             self.documents.append({
                 "text": chunk,
                 "source": source,
+                "chunk_id": i + 1,
             })
 
         if len(self.vectors) == 0:
@@ -193,6 +195,19 @@ class RAGStore:
 
 # ──────────────────── 网络搜索 ────────────────────
 
+def _normalize_search_url(raw_url: str) -> str:
+    """提取 DuckDuckGo 结果中的真实目标 URL。"""
+    if not raw_url:
+        return ""
+    try:
+        parsed = urlparse(raw_url)
+        if "duckduckgo.com" in parsed.netloc and parsed.path.startswith("/l/"):
+            uddg = parse_qs(parsed.query).get("uddg", [""])[0]
+            return unquote(uddg) if uddg else raw_url
+    except Exception:
+        return raw_url
+    return raw_url
+
 def web_search(query: str, max_results: int = 3) -> List[Dict[str, str]]:
     """通过 DuckDuckGo HTML 搜索获取网络信息。
 
@@ -209,7 +224,7 @@ def web_search(query: str, max_results: int = 3) -> List[Dict[str, str]]:
     Returns
     -------
     list[dict]
-        每项包含 ``title`` 和 ``snippet`` 字段。
+        每项包含 ``title``、``snippet``、``url`` 字段。
     """
     results = []
     try:
@@ -228,26 +243,117 @@ def web_search(query: str, max_results: int = 3) -> List[Dict[str, str]]:
         soup = BeautifulSoup(resp.text, "html.parser")
         for result in soup.select(".result")[:max_results]:
             title_el = result.select_one(".result__title")
+            link_el = result.select_one(".result__a")
             snippet_el = result.select_one(".result__snippet")
             if title_el and snippet_el:
+                raw_url = link_el.get("href", "") if link_el else ""
+                real_url = _normalize_search_url(raw_url)
                 results.append({
                     "title": title_el.get_text(strip=True),
                     "snippet": snippet_el.get_text(strip=True),
+                    "url": real_url,
                 })
     except Exception as e:
         print(f"⚠️  网络搜索失败: {e}")
     return results
 
 
+def web_search_multi_queries(
+    queries: List[str],
+    max_results_per_query: int = 2,
+    max_total_results: int = 8,
+) -> List[Dict[str, str]]:
+    """多查询检索并去重，提升外部信息覆盖率。
+
+    每个查询最多返回 ``max_results_per_query`` 条结果，
+    最终总量不超过 ``max_total_results``。
+    """
+    merged: List[Dict[str, str]] = []
+    seen = set()
+
+    for q in queries:
+        if len(merged) >= max_total_results:
+            break
+        for item in web_search(q, max_results=max_results_per_query):
+            key = (item.get("title", ""), item.get("snippet", ""))
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append({
+                "query": q,
+                "title": item.get("title", ""),
+                "snippet": item.get("snippet", ""),
+                "url": item.get("url", ""),
+            })
+            if len(merged) >= max_total_results:
+                break
+
+    return merged
+
+
+def build_association_queries(query: str, mode: str = "market") -> List[str]:
+    """围绕原始 idea 构造联想式检索查询。"""
+    mode_suffixes = {
+        "market": [
+            "趋势 机会",
+            "竞品 失败案例",
+            "商业模式 增长策略",
+            "跨行业 类比",
+        ],
+        "science": [
+            "latest review survey",
+            "benchmark dataset",
+            "open problems",
+            "cross-disciplinary analogy",
+        ],
+    }
+    suffixes = mode_suffixes.get(mode, mode_suffixes["market"])
+
+    # 保证原始查询一定被检索，随后补充联想查询
+    queries = [query]
+    queries.extend([f"{query} {s}" for s in suffixes])
+    # 去重并保序
+    uniq = []
+    seen = set()
+    for q in queries:
+        if q not in seen:
+            uniq.append(q)
+            seen.add(q)
+    return uniq
+
+
 def format_search_results(results: List[Dict[str, str]]) -> str:
-    """将搜索结果格式化为上下文文本"""
+    """将搜索结果格式化为上下文文本，使用 [N] 编号。"""
     if not results:
         return ""
-    lines = ["[网络搜索结果]"]
+    lines = ["[网络搜索结果]（正文引用时请使用 [N] 标注对应编号）"]
     for i, r in enumerate(results, 1):
-        lines.append(f"{i}. {r['title']}")
+        q = r.get("query", "")
+        if q:
+            lines.append(f"[{i}] {r['title']}  (查询: {q})")
+        else:
+            lines.append(f"[{i}] {r['title']}")
         lines.append(f"   {r['snippet']}")
+        if r.get("url"):
+            lines.append(f"   URL: {r['url']}")
     return "\n".join(lines)
+
+
+def build_association_hints(query: str, web_results: List[Dict[str, str]]) -> str:
+    """把外部信息整理为联想/想象提示，帮助模型产生新颖洞察。"""
+    if not web_results:
+        return ""
+
+    snippets = [r.get("snippet", "") for r in web_results if r.get("snippet")]
+    snippets_text = "；".join(snippets[:4])
+
+    return (
+        "[联想与想象提示]\n"
+        f"- 结合外部线索，围绕“{query}”尝试跨域迁移（如把A行业机制迁移到B行业）。\n"
+        "- 优先寻找反常识机会：被主流忽视的人群、被低估的场景、被误解的约束。\n"
+        "- 至少提出一个高风险高回报方向，并给出可验证的最小实验。\n"
+        f"- 外部线索摘录：{snippets_text[:500]}"
+    )
 
 
 # ──────────────────── 统一外部记忆接口 ────────────────────
@@ -267,25 +373,58 @@ class ExternalMemory:
     def __init__(self, data_dir: Optional[str] = None):
         self.rag = RAGStore(data_dir)
 
-    def retrieve(self, query: str, use_web: bool = True, use_rag: bool = True) -> str:
+    def retrieve(
+        self,
+        query: str,
+        use_web: bool = True,
+        use_rag: bool = True,
+        mode: str = "market",
+    ) -> str:
         """检索外部知识，合并 RAG 和网络搜索结果"""
+        bundle = self.retrieve_bundle(query, use_web=use_web, use_rag=use_rag, mode=mode)
+        return bundle["context"]
+
+    def retrieve_bundle(
+        self,
+        query: str,
+        use_web: bool = True,
+        use_rag: bool = True,
+        mode: str = "market",
+    ) -> Dict:
+        """检索外部知识，返回上下文文本与结构化证据。"""
         parts = []
+        bundle = {
+            "context": "",
+            "rag": [],
+            "web": [],
+        }
 
         if use_rag:
             rag_results = self.rag.search(query)
+            bundle["rag"] = rag_results
             if rag_results:
-                lines = ["[RAG 知识检索]"]
-                for r in rag_results:
-                    lines.append(f"- (相关度 {r['score']:.2f}) {r['text'][:300]}")
+                lines = ["[RAG 知识检索]（正文引用时请使用 [R-N] 标注对应编号）"]
+                for idx, r in enumerate(rag_results, 1):
+                    source = r.get("source", "unknown")
+                    chunk_id = r.get("chunk_id", "?")
+                    lines.append(
+                        f"[R-{idx}] (相关度 {r['score']:.2f}, 来源: {source}#chunk-{chunk_id}) {r['text'][:300]}"
+                    )
                 parts.append("\n".join(lines))
 
         if use_web:
-            web_results = web_search(query)
+            assoc_queries = build_association_queries(query, mode=mode)
+            web_results = web_search_multi_queries(assoc_queries)
+            bundle["web"] = web_results
             formatted = format_search_results(web_results)
             if formatted:
                 parts.append(formatted)
+            assoc_hints = build_association_hints(query, web_results)
+            if assoc_hints:
+                parts.append(assoc_hints)
 
-        return "\n\n".join(parts)
+        bundle["context"] = "\n\n".join(parts)
+        return bundle
 
     def add_document(self, text: str, source: str = "manual") -> int:
         """添加文档到 RAG 库"""
